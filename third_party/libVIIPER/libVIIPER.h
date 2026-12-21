@@ -39,6 +39,32 @@ typedef uintptr_t USBServerHandle;
 
 typedef uintptr_t DSDeviceHandle;
 
+#define DS_VENDOR_ID       0x054Cu
+#define DS_PRODUCT_ID      0x0CE6u
+#define DS_PRODUCT_ID_EDGE 0x0DF2u
+
+#define DS_TOUCHPAD_MAX_X 1920
+#define DS_TOUCHPAD_MAX_Y 1080
+
+#define DS_GYRO_COUNTS_PER_DPS  16.384
+#define DS_ACCEL_COUNTS_PER_MS2 835.07
+
+#define DS_OUTPUT_REPORT_SIZE 64
+
+#define DS_OUTPUT_REPORT_OFFSET_UPDATE_FLAGS1     1
+#define DS_OUTPUT_REPORT_OFFSET_UPDATE_FLAGS2     2
+#define DS_OUTPUT_REPORT_OFFSET_RUMBLE_SMALL      3
+#define DS_OUTPUT_REPORT_OFFSET_RUMBLE_LARGE      4
+#define DS_OUTPUT_REPORT_OFFSET_TRIGGER_R2_MODE   11
+#define DS_OUTPUT_REPORT_OFFSET_TRIGGER_R2_PARAMS 12
+#define DS_OUTPUT_REPORT_OFFSET_TRIGGER_L2_MODE   22
+#define DS_OUTPUT_REPORT_OFFSET_TRIGGER_L2_PARAMS 23
+#define DS_OUTPUT_REPORT_OFFSET_UPDATE_FLAGS3     39
+#define DS_OUTPUT_REPORT_OFFSET_PLAYER_LEDS       44
+#define DS_OUTPUT_REPORT_OFFSET_LED_RED           45
+#define DS_OUTPUT_REPORT_OFFSET_LED_GREEN         46
+#define DS_OUTPUT_REPORT_OFFSET_LED_BLUE          47
+
 #define DS_BUTTON_SQUARE    0x00000010u
 #define DS_BUTTON_CROSS     0x00000020u
 #define DS_BUTTON_CIRCLE    0x00000040u
@@ -63,6 +89,41 @@ typedef uintptr_t DSDeviceHandle;
 #define DS_DPAD_DOWN   0x02u
 #define DS_DPAD_LEFT   0x04u
 #define DS_DPAD_RIGHT  0x08u
+
+#define DS_OUTPUT_UPDATE1_RUMBLE         0x01u
+#define DS_OUTPUT_UPDATE1_HAPTICS_SELECT 0x02u
+#define DS_OUTPUT_UPDATE1_TRIGGER_R2     0x04u
+#define DS_OUTPUT_UPDATE1_TRIGGER_L2     0x08u
+#define DS_OUTPUT_UPDATE1_SPEAKER_VOLUME    0x20u
+#define DS_OUTPUT_UPDATE1_MICROPHONE_VOLUME 0x40u
+#define DS_OUTPUT_UPDATE1_AUDIO_CONTROL     0x80u
+
+#define DS_OUTPUT_UPDATE2_MIC_MUTE_LED       0x01u
+#define DS_OUTPUT_UPDATE2_POWER_SAVE_CONTROL 0x02u
+#define DS_OUTPUT_UPDATE2_LED            0x04u
+#define DS_OUTPUT_UPDATE2_PLAYER_LEDS    0x10u
+#define DS_OUTPUT_UPDATE2_AUDIO_CONTROL2 0x80u
+
+#define DS_OUTPUT_UPDATE3_IMPROVED_RUMBLE 0x04u
+
+#define DS_TRIGGER_PARAMS_SIZE 10
+#define DS_TRIGGER_ZONE_COUNT  10
+
+#define DS_TRIGGER_MODE_SIMPLE_FEEDBACK  0x01u
+#define DS_TRIGGER_MODE_SIMPLE_WEAPON    0x02u
+#define DS_TRIGGER_MODE_OFF              0x05u
+#define DS_TRIGGER_MODE_SIMPLE_VIBRATION 0x06u
+#define DS_TRIGGER_MODE_LIMITED_FEEDBACK 0x11u
+#define DS_TRIGGER_MODE_LIMITED_WEAPON   0x12u
+#define DS_TRIGGER_MODE_FEEDBACK         0x21u
+#define DS_TRIGGER_MODE_BOW              0x22u
+#define DS_TRIGGER_MODE_GALLOPING        0x23u
+#define DS_TRIGGER_MODE_WEAPON           0x25u
+#define DS_TRIGGER_MODE_VIBRATION        0x26u
+#define DS_TRIGGER_MODE_MACHINE          0x27u
+#define DS_TRIGGER_MODE_CALIBRATION      0xFCu
+#define DS_TRIGGER_MODE_DEBUG_FD         0xFDu
+#define DS_TRIGGER_MODE_DEBUG_FE         0xFEu
 
 #define DS_SHELL_COLOR_WHITE                    "00"
 #define DS_SHELL_COLOR_BLACK                    "01"
@@ -120,12 +181,106 @@ typedef struct {
 	double      TemperatureCelsius; // 0 = use default
 	double      BatteryVoltage;     // 0 = use default
 	const char* ShellColor;     // NULL = use default (2-char code, e.g. "00", "Z1")
+	uint8_t     HeadphonesConnected; // 0 = no headphones in the audio jack
+	uint8_t     MicrophoneConnected; // 0 = no headset microphone in the audio jack
 } DSMetaState;
 
-typedef void (*DSOutputCallback)(DSDeviceHandle handle, uint8_t rumbleSmall, uint8_t rumbleLarge, uint8_t ledRed, uint8_t ledGreen, uint8_t ledBlue, uint8_t playerLeds);
+typedef struct {
+	uint8_t Mode;                                 // DS_TRIGGER_MODE_*
+	uint8_t Params[DS_TRIGGER_PARAMS_SIZE];       // raw effect parameters
+	uint8_t ZoneStrengths[DS_TRIGGER_ZONE_COUNT]; // feedback, vibration: 0 = zone not active, 1-8
+	uint8_t StartZone;                            // weapon, bow, galloping, machine: 0-9
+	uint8_t EndZone;                              // weapon, bow, galloping, machine: 0-9
+	uint8_t StartPosition;                        // simple and limited modes: raw position
+	uint8_t EndPosition;                          // simple and limited weapon: raw position
+	uint8_t Strength;                             // weapon, bow: 1-8; simple and limited modes: raw strength
+	uint8_t SnapForce;                            // bow: 1-8
+	uint8_t AmplitudeA;                           // machine: 0-7
+	uint8_t AmplitudeB;                           // machine: 0-7
+	uint8_t FirstFoot;                            // galloping: 0-6
+	uint8_t SecondFoot;                           // galloping: 1-7
+	uint8_t Frequency;                            // vibration, galloping, machine, simple vibration: Hz
+	uint8_t Period;                               // machine: tenths of a second
+} DSTriggerEffect;
 
-static void viiper_call_ds_output(DSOutputCallback fn, DSDeviceHandle handle, uint8_t rumbleSmall, uint8_t rumbleLarge, uint8_t ledRed, uint8_t ledGreen, uint8_t ledBlue, uint8_t playerLeds) {
-	fn(handle, rumbleSmall, rumbleLarge, ledRed, ledGreen, ledBlue, playerLeds);
+typedef struct {
+	uint8_t         UpdateFlags1;     // DS_OUTPUT_UPDATE1_*
+	uint8_t         UpdateFlags2;     // DS_OUTPUT_UPDATE2_*
+	uint8_t         UpdateFlags3;     // DS_OUTPUT_UPDATE3_*
+	uint8_t         RumbleSmall;
+	uint8_t         RumbleLarge;
+	uint8_t         LedRed;
+	uint8_t         LedGreen;
+	uint8_t         LedBlue;
+	uint8_t         PlayerLeds;
+	DSTriggerEffect TriggerR2;
+	DSTriggerEffect TriggerL2;
+} DSOutputState;
+
+typedef void (*DSOutputCallback)(DSDeviceHandle handle, DSOutputState state);
+
+static void viiper_call_ds_output(DSOutputCallback fn, DSDeviceHandle handle, DSOutputState state) {
+	fn(handle, state);
+}
+
+
+#line 1 "cgo-generated-wrapper"
+
+#line 3 "dualsense_full.go"
+
+#include <stdint.h>
+#include <stdlib.h>
+
+typedef uintptr_t USBServerHandle;
+
+typedef uintptr_t DSDeviceHandle;
+
+#define DS_POWER_SAVE_CONTROL_MICROPHONE_MUTE 0x10u
+#define DS_AUDIO_CONTROL_OUTPUT_PATH          0x30u
+
+#define DS_OUTPUT_REPORT_OFFSET_SPEAKER_VOLUME     6
+#define DS_OUTPUT_REPORT_OFFSET_MICROPHONE_VOLUME  7
+#define DS_OUTPUT_REPORT_OFFSET_AUDIO_CONTROL      8
+#define DS_OUTPUT_REPORT_OFFSET_MIC_MUTE_LED       9
+#define DS_OUTPUT_REPORT_OFFSET_POWER_SAVE_CONTROL 10
+#define DS_OUTPUT_REPORT_OFFSET_AUDIO_CONTROL2     38
+
+#define DS_AUDIO_SAMPLE_RATE            48000
+#define DS_AUDIO_BYTES_PER_SAMPLE       2
+#define DS_AUDIO_OUTPUT_CHANNELS        4
+#define DS_AUDIO_MICROPHONE_CHANNELS    2
+#define DS_AUDIO_OUTPUT_PACKET_SIZE     (DS_AUDIO_SAMPLE_RATE / 1000 * DS_AUDIO_OUTPUT_CHANNELS * DS_AUDIO_BYTES_PER_SAMPLE)
+#define DS_AUDIO_MICROPHONE_PACKET_SIZE (DS_AUDIO_SAMPLE_RATE / 1000 * DS_AUDIO_MICROPHONE_CHANNELS * DS_AUDIO_BYTES_PER_SAMPLE)
+
+typedef struct {
+	uint8_t UpdateFlags1;     // DS_OUTPUT_UPDATE1_*
+	uint8_t UpdateFlags2;     // DS_OUTPUT_UPDATE2_*
+	uint8_t SpeakerVolume;
+	uint8_t MicrophoneVolume;
+	uint8_t AudioControl;     // DS_AUDIO_CONTROL_*
+	uint8_t MicMuteLed;
+	uint8_t PowerSaveControl; // DS_POWER_SAVE_CONTROL_*
+	uint8_t AudioControl2;    // bits 0-2: gain of the speaker pre-amplifier
+} DSAudioControlState;
+
+typedef void (*DSAudioControlCallback)(DSDeviceHandle handle, DSAudioControlState state);
+
+// pcm: DS_AUDIO_OUTPUT_CHANNELS channels, DS_AUDIO_SAMPLE_RATE Hz, S16LE. Only valid during the call.
+typedef void (*DSAudioOutputCallback)(DSDeviceHandle handle, const uint8_t* pcm, uint32_t size);
+
+// pcm: buffer to fill with DS_AUDIO_MICROPHONE_CHANNELS channels, DS_AUDIO_SAMPLE_RATE Hz, S16LE. Only valid during the call.
+typedef void (*DSMicrophoneCallback)(DSDeviceHandle handle, uint8_t* pcm, uint32_t size);
+
+static void viiper_call_ds_audio_control(DSAudioControlCallback fn, DSDeviceHandle handle, DSAudioControlState state) {
+	fn(handle, state);
+}
+
+static void viiper_call_ds_audio_output(DSAudioOutputCallback fn, DSDeviceHandle handle, const uint8_t* pcm, uint32_t size) {
+	fn(handle, pcm, size);
+}
+
+static void viiper_call_ds_microphone(DSMicrophoneCallback fn, DSDeviceHandle handle, uint8_t* pcm, uint32_t size) {
+	fn(handle, pcm, size);
 }
 
 
@@ -165,6 +320,10 @@ typedef uintptr_t DS4DeviceHandle;
 #define DS4_DPAD_UP_LEFT   0x07u
 #define DS4_DPAD_NEUTRAL   0x08u
 
+#define DS4_OUTPUT_UPDATE_RUMBLE 0x01u
+#define DS4_OUTPUT_UPDATE_LED    0x02u
+#define DS4_OUTPUT_UPDATE_FLASH    0x04u
+
 typedef struct {
 	int8_t   LX;
 	int8_t   LY;
@@ -196,10 +355,10 @@ typedef struct {
 	double      BatteryVoltage;     // 0 = use default
 } DS4MetaState;
 
-typedef void (*DS4OutputCallback)(DS4DeviceHandle handle, uint8_t rumbleSmall, uint8_t rumbleLarge, uint8_t ledRed, uint8_t ledGreen, uint8_t ledBlue, uint8_t flashOn, uint8_t flashOff);
+typedef void (*DS4OutputCallback)(DS4DeviceHandle handle,uint8_t updateFlags, uint8_t rumbleSmall, uint8_t rumbleLarge, uint8_t ledRed, uint8_t ledGreen, uint8_t ledBlue, uint8_t flashOn, uint8_t flashOff);
 
-static void viiper_call_ds4_output(DS4OutputCallback fn, DS4DeviceHandle handle, uint8_t rumbleSmall, uint8_t rumbleLarge, uint8_t ledRed, uint8_t ledGreen, uint8_t ledBlue, uint8_t flashOn, uint8_t flashOff) {
-	fn(handle, rumbleSmall, rumbleLarge, ledRed, ledGreen, ledBlue, flashOn, flashOff);
+static void viiper_call_ds4_output(DS4OutputCallback fn, DS4DeviceHandle handle,uint8_t updateFlags, uint8_t rumbleSmall, uint8_t rumbleLarge, uint8_t ledRed, uint8_t ledGreen, uint8_t ledBlue, uint8_t flashOn, uint8_t flashOff) {
+	fn(handle, updateFlags, rumbleSmall, rumbleLarge, ledRed, ledGreen, ledBlue, flashOn, flashOff);
 }
 
 
@@ -458,6 +617,7 @@ typedef struct {
 	uint64_t connection_timeout_ms; // default 30000 (30s)
 	uint64_t device_handler_connect_timeout_ms; // default 5000 (5s)
 	uint32_t write_batch_flush_interval_ms; // default 1 (1ms)
+	uint32_t report_buffer; // default 16
 } USBServerConfig;
 
 typedef uintptr_t USBServerHandle;
@@ -601,7 +761,7 @@ extern GoUint8 CreateUSBBus(USBServerHandle handle, GoUint32* busID);
  */
 extern GoUint8 RemoveUSBBus(USBServerHandle handle, GoUint32 busID);
 /*
- * CreateDualSenseDevice creates a new DualSense (non-edge) device on the bus with the given ID on the server associated with the given handle.
+ * CreateDualSense creates a new DualSense (non-edge) device on the bus with the given ID on the server associated with the given handle.
  * @param serverHandle Handle to the USB server.
  * @param outDeviceHandle Output parameter for the created device handle.
  * @param busID ID of the bus to add the device to.
@@ -611,9 +771,9 @@ extern GoUint8 RemoveUSBBus(USBServerHandle handle, GoUint32 busID);
  * @param meta Optional pointer to initial device metadata. Pass NULL to use defaults.
  * 
  */
-extern GoUint8 CreateDualSenseDevice(USBServerHandle serverHandle, DSDeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct, DSMetaState* meta);
+extern GoUint8 CreateDualSense(USBServerHandle serverHandle, DSDeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct, DSMetaState* meta);
 /*
- * CreateDualSenseEdgeDevice creates a new DualSense Edge device on the bus with the given ID on the server associated with the given handle.
+ * CreateDualSenseEdge creates a new DualSense Edge device on the bus with the given ID on the server associated with the given handle.
  * @param serverHandle Handle to the USB server.
  * @param outDeviceHandle Output parameter for the created device handle.
  * @param busID ID of the bus to add the device to.
@@ -623,7 +783,7 @@ extern GoUint8 CreateDualSenseDevice(USBServerHandle serverHandle, DSDeviceHandl
  * @param meta Optional pointer to initial device metadata. Pass NULL to use defaults.
  * 
  */
-extern GoUint8 CreateDualSenseEdgeDevice(USBServerHandle serverHandle, DSDeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct, DSMetaState* meta);
+extern GoUint8 CreateDualSenseEdge(USBServerHandle serverHandle, DSDeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct, DSMetaState* meta);
 /*
  * SetDualSenseDeviceState updates the input state of the DualSense device associated with the given handle.
  * @param handle Handle to the DualSense device.
@@ -632,20 +792,38 @@ extern GoUint8 CreateDualSenseEdgeDevice(USBServerHandle serverHandle, DSDeviceH
  */
 extern GoUint8 SetDualSenseDeviceState(DSDeviceHandle handle, DSDeviceState state);
 /*
- * SetDualSenseOutputCallback sets a callback to be invoked when the host sends output (rumble/LED) commands to the device.
+ * SetDualSenseOutputCallback sets a callback to be invoked when the host sends output (rumble/LED/adaptive trigger) commands to the device.
  * @param handle Handle to the DualSense device.
- * @param callback Callback receiving rumbleSmall, rumbleLarge, ledRed, ledGreen, ledBlue, playerLeds. Pass NULL to clear.
+ * @param callback Callback receiving the output state. Pass NULL to clear.
  * 
  */
 extern GoUint8 SetDualSenseOutputCallback(DSDeviceHandle handle, DSOutputCallback cb);
 /*
- * RemoveDualSenseDevice removes the DualSense device associated with the given handle from the server.
+ * DualSenseOutputReport builds the USB output report (report ID 0x02) of a DualSense from an output state.
+ * @param state Output state, as received by the output callback.
+ * @param report Output buffer of DS_OUTPUT_REPORT_SIZE bytes.
+ * 
+ */
+extern void DualSenseOutputReport(DSOutputState state, uint8_t* report);
+/*
+ * DualSenseGyroDpsToRaw converts an angular velocity in degrees per second to the raw gyroscope value of the device state.
+ * 
+ */
+extern GoInt16 DualSenseGyroDpsToRaw(GoFloat64 dps);
+/*
+ * DualSenseAccelMS2ToRaw converts an acceleration in m/s² to the raw accelerometer value of the device state.
+ * 
+ */
+extern GoInt16 DualSenseAccelMS2ToRaw(GoFloat64 ms2);
+/*
+ * RemoveDualSense removes the DualSense device associated with the given handle from the server.
  * @param handle Handle to the DualSense device to remove.
  * 
  */
-extern GoUint8 RemoveDualSenseDevice(DSDeviceHandle handle);
+extern GoUint8 RemoveDualSense(DSDeviceHandle handle);
 /*
- * CreateDS4Device creates a new DualShock 4 device on the bus with the given ID on the server associated with the given handle.
+ * CreateDualSenseFull creates a new DualSense (non-edge) device with audio on the bus with the given ID on the server associated with the given handle.
+ * The returned handle is used with SetDualSenseDeviceState, SetDualSenseOutputCallback, SetDualSenseFullAudioControlCallback, SetDualSenseFullAudioOutputCallback, SetDualSenseFullMicrophoneCallback and RemoveDualSense.
  * @param serverHandle Handle to the USB server.
  * @param outDeviceHandle Output parameter for the created device handle.
  * @param busID ID of the bus to add the device to.
@@ -655,7 +833,63 @@ extern GoUint8 RemoveDualSenseDevice(DSDeviceHandle handle);
  * @param meta Optional pointer to initial device metadata. Pass NULL to use defaults.
  * 
  */
-extern GoUint8 CreateDS4Device(USBServerHandle serverHandle, DS4DeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct, DS4MetaState* meta);
+extern GoUint8 CreateDualSenseFull(USBServerHandle serverHandle, DSDeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct, DSMetaState* meta);
+/*
+ * CreateDualSenseEdgeFull creates a new DualSense Edge device with audio on the bus with the given ID on the server associated with the given handle.
+ * The returned handle is used with SetDualSenseDeviceState, SetDualSenseOutputCallback, SetDualSenseFullAudioControlCallback, SetDualSenseFullAudioOutputCallback, SetDualSenseFullMicrophoneCallback and RemoveDualSense.
+ * @param serverHandle Handle to the USB server.
+ * @param outDeviceHandle Output parameter for the created device handle.
+ * @param busID ID of the bus to add the device to.
+ * @param autoAttachLocalhost If true, the device will be automatically attached to a USBIP-Client/Driver running on THIS machine.
+ * @param idVendor Optional USB vendor ID (0 = default).
+ * @param idProduct Optional USB product ID (0 = default).
+ * @param meta Optional pointer to initial device metadata. Pass NULL to use defaults.
+ * 
+ */
+extern GoUint8 CreateDualSenseEdgeFull(USBServerHandle serverHandle, DSDeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct, DSMetaState* meta);
+/*
+ * DualSenseFullOutputReport builds the USB output report (report ID 0x02) of a DualSense with audio from an output state and an audio control state.
+ * @param state Output state, as received by the output callback.
+ * @param audio Audio control state, as received by the audio control callback.
+ * @param report Output buffer of DS_OUTPUT_REPORT_SIZE bytes.
+ * 
+ */
+extern void DualSenseFullOutputReport(DSOutputState state, DSAudioControlState audio, uint8_t* report);
+/*
+ * SetDualSenseFullAudioOutputCallback sets a callback to be invoked with the audio output of the host.
+ * The callback receives 4 channel 48 kHz S16LE PCM (channels 0 and 1: speaker/headphones, channels 2 and 3: haptics).
+ * @param handle Handle to the DualSense device with audio.
+ * @param callback Callback receiving the PCM. Pass NULL to clear.
+ * 
+ */
+extern GoUint8 SetDualSenseFullAudioOutputCallback(DSDeviceHandle handle, DSAudioOutputCallback cb);
+/*
+ * SetDualSenseFullMicrophoneCallback sets a callback to be invoked when the host reads the microphone.
+ * The callback fills the buffer with 2 channel 48 kHz S16LE PCM. The buffer is zeroed (silence) before the call.
+ * @param handle Handle to the DualSense device with audio.
+ * @param callback Callback filling the PCM buffer. Pass NULL to clear.
+ * 
+ */
+extern GoUint8 SetDualSenseFullMicrophoneCallback(DSDeviceHandle handle, DSMicrophoneCallback cb);
+/*
+ * SetDualSenseFullAudioControlCallback sets a callback to be invoked when the host sends audio control (volume/audio control/microphone mute) commands to the device.
+ * @param handle Handle to the DualSense device with audio.
+ * @param callback Callback receiving the audio control state. Pass NULL to clear.
+ * 
+ */
+extern GoUint8 SetDualSenseFullAudioControlCallback(DSDeviceHandle handle, DSAudioControlCallback cb);
+/*
+ * CreateDS4 creates a new DualShock 4 device on the bus with the given ID on the server associated with the given handle.
+ * @param serverHandle Handle to the USB server.
+ * @param outDeviceHandle Output parameter for the created device handle.
+ * @param busID ID of the bus to add the device to.
+ * @param autoAttachLocalhost If true, the device will be automatically attached to a USBIP-Client/Driver running on THIS machine.
+ * @param idVendor Optional USB vendor ID (0 = default).
+ * @param idProduct Optional USB product ID (0 = default).
+ * @param meta Optional pointer to initial device metadata. Pass NULL to use defaults.
+ * 
+ */
+extern GoUint8 CreateDS4(USBServerHandle serverHandle, DS4DeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct, DS4MetaState* meta);
 /*
  * SetDS4DeviceState updates the input state of the DualShock 4 device associated with the given handle.
  * @param handle Handle to the DS4 device.
@@ -666,18 +900,18 @@ extern GoUint8 SetDS4DeviceState(DS4DeviceHandle handle, DS4DeviceState state);
 /*
  * SetDS4OutputCallback sets a callback to be invoked when the host sends output (rumble/LED) commands to the device.
  * @param handle Handle to the DS4 device.
- * @param callback Callback receiving rumbleSmall, rumbleLarge, ledRed, ledGreen, ledBlue, flashOn, flashOff. Pass NULL to clear.
+ * @param callback Callback receiving updateFlags, rumbleSmall, rumbleLarge, ledRed, ledGreen, ledBlue, flashOn, flashOff. Pass NULL to clear.
  * 
  */
 extern GoUint8 SetDS4OutputCallback(DS4DeviceHandle handle, DS4OutputCallback cb);
 /*
- * RemoveDS4Device removes the DualShock 4 device associated with the given handle from the server.
+ * RemoveDS4 removes the DualShock 4 device associated with the given handle from the server.
  * @param handle Handle to the DS4 device to remove.
  * 
  */
-extern GoUint8 RemoveDS4Device(DS4DeviceHandle handle);
+extern GoUint8 RemoveDS4(DS4DeviceHandle handle);
 /*
- * CreateKeyboardDevice creates a new HID keyboard device on the bus with the given ID on the server associated with the given handle.
+ * CreateKeyboard creates a new HID keyboard device on the bus with the given ID on the server associated with the given handle.
  * @param serverHandle Handle to the USB server.
  * @param outDeviceHandle Output parameter for the created device handle.
  * @param busID ID of the bus to add the device to.
@@ -686,7 +920,7 @@ extern GoUint8 RemoveDS4Device(DS4DeviceHandle handle);
  * @param idProduct Optional USB product ID (0 = default).
  * 
  */
-extern GoUint8 CreateKeyboardDevice(USBServerHandle serverHandle, KeyboardDeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct);
+extern GoUint8 CreateKeyboard(USBServerHandle serverHandle, KeyboardDeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct);
 /*
  * SetKeyboardDeviceState updates the input state of the keyboard device associated with the given handle.
  * @param handle Handle to the keyboard device.
@@ -702,13 +936,13 @@ extern GoUint8 SetKeyboardDeviceState(KeyboardDeviceHandle handle, KeyboardDevic
  */
 extern GoUint8 SetKeyboardLEDCallback(KeyboardDeviceHandle handle, KeyboardLEDCallback cb);
 /*
- * RemoveKeyboardDevice removes the keyboard device associated with the given handle from the server.
+ * RemoveKeyboard removes the keyboard device associated with the given handle from the server.
  * @param handle Handle to the keyboard device to remove.
  * 
  */
-extern GoUint8 RemoveKeyboardDevice(KeyboardDeviceHandle handle);
+extern GoUint8 RemoveKeyboard(KeyboardDeviceHandle handle);
 /*
- * CreateMouseDevice creates a new HID mouse device on the bus with the given ID on the server associated with the given handle.
+ * CreateMouse creates a new HID mouse device on the bus with the given ID on the server associated with the given handle.
  * @param serverHandle Handle to the USB server.
  * @param outDeviceHandle Output parameter for the created device handle.
  * @param busID ID of the bus to add the device to.
@@ -717,7 +951,7 @@ extern GoUint8 RemoveKeyboardDevice(KeyboardDeviceHandle handle);
  * @param idProduct Optional USB product ID (0 = default).
  * 
  */
-extern GoUint8 CreateMouseDevice(USBServerHandle serverHandle, MouseDeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct);
+extern GoUint8 CreateMouse(USBServerHandle serverHandle, MouseDeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct);
 /*
  * SetMouseDeviceState updates the input state of the mouse device associated with the given handle.
  * @param handle Handle to the mouse device.
@@ -726,13 +960,13 @@ extern GoUint8 CreateMouseDevice(USBServerHandle serverHandle, MouseDeviceHandle
  */
 extern GoUint8 SetMouseDeviceState(MouseDeviceHandle handle, MouseDeviceState state);
 /*
- * RemoveMouseDevice removes the mouse device associated with the given handle from the server.
+ * RemoveMouse removes the mouse device associated with the given handle from the server.
  * @param handle Handle to the mouse device to remove.
  * 
  */
-extern GoUint8 RemoveMouseDevice(MouseDeviceHandle handle);
+extern GoUint8 RemoveMouse(MouseDeviceHandle handle);
 /*
- * CreateNS2ProDevice creates a new Nintendo Switch 2 Pro Controller device on the bus with the given ID on the server associated with the given handle.
+ * CreateNS2Pro creates a new Nintendo Switch 2 Pro Controller device on the bus with the given ID on the server associated with the given handle.
  * @param serverHandle Handle to the USB server.
  * @param outDeviceHandle Output parameter for the created device handle.
  * @param busID ID of the bus to add the device to.
@@ -742,7 +976,7 @@ extern GoUint8 RemoveMouseDevice(MouseDeviceHandle handle);
  * @param meta Optional pointer to initial device metadata. Pass NULL to use defaults.
  * 
  */
-extern GoUint8 CreateNS2ProDevice(USBServerHandle serverHandle, NS2ProDeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct, NS2ProMetaState* meta);
+extern GoUint8 CreateNS2Pro(USBServerHandle serverHandle, NS2ProDeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct, NS2ProMetaState* meta);
 /*
  * SetNS2ProDeviceState updates the input state of the NS2Pro device associated with the given handle.
  * @param handle Handle to the NS2Pro device.
@@ -758,11 +992,11 @@ extern GoUint8 SetNS2ProDeviceState(NS2ProDeviceHandle handle, NS2ProDeviceState
  */
 extern GoUint8 SetNS2ProOutputCallback(NS2ProDeviceHandle handle, NS2ProOutputCallback cb);
 /*
- * RemoveNS2ProDevice removes the NS2Pro device associated with the given handle from the server.
+ * RemoveNS2Pro removes the NS2Pro device associated with the given handle from the server.
  * @param handle Handle to the NS2Pro device to remove.
  * 
  */
-extern GoUint8 RemoveNS2ProDevice(NS2ProDeviceHandle handle);
+extern GoUint8 RemoveNS2Pro(NS2ProDeviceHandle handle);
 /*
  * NewUSBServer creates a new USB server with the given configuration and returns a handle to it.
  * The server will run in the background and can be stopped by calling CloseUSBServer with the returned handle.
@@ -780,7 +1014,7 @@ extern GoUint8 NewUSBServer(USBServerConfig* config, USBServerHandle* outHandle,
  */
 extern GoUint8 CloseUSBServer(USBServerHandle handle);
 /*
- * CreateXbox360Device creates a new Xbox360 device on the bus with the given ID on the server associated with the given handle.
+ * CreateXbox360 creates a new Xbox360 device on the bus with the given ID on the server associated with the given handle.
  * @param serverHandle Handle to the USB server.
  * @param outDeviceHandle Output parameter for the created device handle.
  * @param busID ID of the bus to add the device to.
@@ -790,7 +1024,7 @@ extern GoUint8 CloseUSBServer(USBServerHandle handle);
  * @param autoAttachLocalhost If true, the device will be automatically attached to a USBIP-Client/Driver running on THIS machine. (uses IOCTL on windows, USBIP binary on linux)
  * 
  */
-extern GoUint8 CreateXbox360Device(USBServerHandle serverHandle, Xbox360DeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct, GoUint8 xinputSubType);
+extern GoUint8 CreateXbox360(USBServerHandle serverHandle, Xbox360DeviceHandle* outDeviceHandle, GoUint32 busID, GoUint8 autoAttachLocalhost, GoUint16 idVendor, GoUint16 idProduct, GoUint8 xinputSubType);
 /*
  * SetXbox360DeviceState updates the input state of the Xbox360 device associated with the given handle.
  * @param deviceHandle Handle to the Xbox360 device to update.
@@ -799,11 +1033,11 @@ extern GoUint8 CreateXbox360Device(USBServerHandle serverHandle, Xbox360DeviceHa
  */
 extern GoUint8 SetXbox360DeviceState(Xbox360DeviceHandle handle, Xbox360DeviceState state);
 /*
- * RemoveXbox360Device removes the Xbox360 device associated with the given handle from the server.
+ * RemoveXbox360 removes the Xbox360 device associated with the given handle from the server.
  * @param deviceHandle Handle to the Xbox360 device to remove.
  * 
  */
-extern GoUint8 RemoveXbox360Device(Xbox360DeviceHandle handle);
+extern GoUint8 RemoveXbox360(Xbox360DeviceHandle handle);
 /*
  * SetXbox360RumbleCallback sets a callback to be invoked when the host sends rumble/motor commands to the device.
  * @param handle Handle to the Xbox360 device.
